@@ -67,6 +67,8 @@ docker run -p 8000:8000 docmind
 | `POST` | `/samples/{name}` | Process a built-in sample (the receipt is a generated image, so it uses OCR) |
 | `GET` | `/health` | Liveness |
 
+The live demo is public and runs in 512 MB, so uploads are limited to 5 MB, PDFs to 10 pages and images to 25 million pixels (an oversized file gets a 413 before any OCR runs), and only the 200 most recent documents are kept. Each limit can be changed with an environment variable (`MAX_UPLOAD_BYTES`, `MAX_PDF_PAGES`, `MAX_IMAGE_PIXELS`, `MAX_DOCS`). OCR runs off the event loop, so one slow scan does not stall other requests.
+
 ## Review flag logic
 
 A document gets `needs_review: true` if any of these hold:
@@ -83,7 +85,7 @@ That last condition only applies to OCR'd documents. A native PDF text layer is 
 pytest tests/ -v
 ```
 
-Seventeen tests covering classification (invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence), field extraction for invoices and CVs, the end-to-end path on plain text, the low-confidence review flag firing when it should, and regressions for the bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date. Five more cover receipts: the total taken from the Total line rather than the Cash or Change due amounts printed after it, a receipt with no Total line going to review, and OCR keeping line breaks so the merchant name stops at the end of its own line.
+Twenty-two tests covering classification (invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence), field extraction for invoices and CVs, the end-to-end path on plain text, the low-confidence review flag firing when it should, and regressions for the bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date. Five more cover receipts: the total taken from the Total line rather than the Cash or Change due amounts printed after it, a receipt with no Total line going to review, and OCR keeping line breaks so the merchant name stops at the end of its own line. The last five cover the demo limits above and a correction for a field the document doesn't have being refused.
 
 ## Evaluation
 
@@ -97,7 +99,7 @@ Generates 35 documents with known ground truth (seeded), including receipt image
 
 - Extractors are regex and heuristics, so they're brittle on unusual layouts. A layout-aware model (LayoutLM, Donut) is the real answer and is what I'd build next.
 - No bounding-box output in the UI. The OCR layer already collects per-word boxes in `ocr.py`, they just aren't drawn.
-- Everything is in memory, so processed documents don't survive a restart.
+- Everything is in memory, so processed documents don't survive a restart, and all visitors to the demo share one document list.
 - Single-document, synchronous. Batch throughput would need a task queue.
 - The date validator only checks that a date contains a digit. It is not a real date parser.
 

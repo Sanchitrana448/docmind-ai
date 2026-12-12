@@ -5,8 +5,18 @@ accurate), OCR fallback via Tesseract for scanned/image documents.
 from __future__ import annotations
 
 import io
+import os
 from dataclasses import dataclass
 from typing import List
+
+# The demo runs in 512 MB. OCR holds every rendered page in memory at 200 dpi
+# (about 25 MB per A4 page), so cap pages and image size up front.
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "10"))
+MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", str(25_000_000)))
+
+
+class DocumentTooLarge(ValueError):
+    pass
 
 
 @dataclass
@@ -31,6 +41,8 @@ def extract_from_pdf(content: bytes) -> OCRResult:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(content))
+    if len(reader.pages) > MAX_PDF_PAGES:
+        raise DocumentTooLarge(f"PDF has {len(reader.pages)} pages; the limit is {MAX_PDF_PAGES}.")
     native_text = "\n".join(page.extract_text() or "" for page in reader.pages)
 
     if native_text.strip() and len(native_text.strip()) > 20:
@@ -41,7 +53,7 @@ def extract_from_pdf(content: bytes) -> OCRResult:
     try:
         from pdf2image import convert_from_bytes
 
-        images = convert_from_bytes(content, dpi=200)
+        images = convert_from_bytes(content, dpi=200, last_page=MAX_PDF_PAGES)
     except Exception as e:
         raise RuntimeError(f"Could not rasterize PDF for OCR: {e}")
 
@@ -51,7 +63,10 @@ def extract_from_pdf(content: bytes) -> OCRResult:
 def extract_from_image(content: bytes) -> OCRResult:
     from PIL import Image
 
-    img = Image.open(io.BytesIO(content))
+    img = Image.open(io.BytesIO(content))  # reads the header only, not the pixels
+    width, height = img.size
+    if width * height > MAX_IMAGE_PIXELS:
+        raise DocumentTooLarge(f"Image is {width}x{height} pixels; the limit is {MAX_IMAGE_PIXELS:,} pixels.")
     return _ocr_images([img])
 
 

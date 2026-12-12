@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import logging
+import os
+from collections import OrderedDict
 from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .samples import SAMPLE_NAMES, get_sample
+from .ocr import DocumentTooLarge
 from .pipeline import ProcessedDocument, process_document
 
 logging.basicConfig(level=logging.INFO)
@@ -22,13 +26,24 @@ app = FastAPI(
 )
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-DOCS: dict[str, ProcessedDocument] = {}
+# Limits for the public demo, which anyone can reach without signing in.
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024)))
+MAX_DOCS = int(os.getenv("MAX_DOCS", "200"))
+
+# Oldest documents are dropped past MAX_DOCS so memory stays bounded.
+DOCS: "OrderedDict[str, ProcessedDocument]" = OrderedDict()
+
+
+def _store(doc: ProcessedDocument) -> None:
+    DOCS[doc.id] = doc
+    while len(DOCS) > MAX_DOCS:
+        DOCS.popitem(last=False)
 STATIC_DIR = Path(__file__).parent.parent / "frontend"
 
 
 class ReviewRequest(BaseModel):
-    field_name: str
-    corrected_value: str
+    field_name: str = Field(max_length=100)
+    corrected_value: str = Field(max_length=1000)
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
@@ -38,15 +53,23 @@ def health():
 
 @app.post("/documents")
 async def upload_document(file: UploadFile = File(...)):
-    content = await file.read()
+    # Read one byte past the limit so an oversized upload is rejected without
+    # loading all of it into memory.
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
     if not content:
         raise HTTPException(400, "Empty file")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"File is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+    filename = (file.filename or "upload.txt")[:200]
     try:
-        result = process_document(file.filename, content)
+        # OCR takes seconds of CPU; running it here would stall every other request.
+        result = await run_in_threadpool(process_document, filename, content)
+    except DocumentTooLarge as e:
+        raise HTTPException(413, str(e))
     except Exception as e:
         logger.exception("processing failed")
         raise HTTPException(500, f"Processing failed: {e}")
-    DOCS[result.id] = result
+    _store(result)
     return asdict(result)
 
 
@@ -63,7 +86,7 @@ def process_sample(name: str):
     except KeyError:
         raise HTTPException(404, f"Unknown sample. Choose from {SAMPLE_NAMES}")
     result = process_document(filename, content)
-    DOCS[result.id] = result
+    _store(result)
     return asdict(result)
 
 
@@ -94,6 +117,8 @@ def submit_review(doc_id: str, review: ReviewRequest):
     doc = DOCS.get(doc_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+    if not any(f["name"] == review.field_name for f in doc.fields):
+        raise HTTPException(400, f"Unknown field '{review.field_name}' for this document")
     doc.corrections[review.field_name] = review.corrected_value
     for f in doc.fields:
         if f["name"] == review.field_name:
