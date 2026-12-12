@@ -47,7 +47,7 @@ def extract_invoice(text: str) -> list[Field]:
     fields.append(_field_from_match("invoice_date", _find(DATE_RE, text)))
     vendor = _find(r"(?:from|vendor|company)\s*[:\-]?\s*([A-Z][A-Za-z0-9&,\. ]{2,40})", text)
     fields.append(Field("vendor", vendor.group(1).strip() if vendor else None, 0.55 if vendor else 0.0))
-    fields.append(_invoice_total(text))
+    fields.append(_labelled_total(text))
     due = _find(r"due\s*date\s*[:\-]?\s*" + DATE_RE, text)
     fields.append(
         Field("due_date", due.group(1).strip() if due else None, 0.7 if due else 0.0, due.group(0) if due else "")
@@ -55,7 +55,7 @@ def extract_invoice(text: str) -> list[Field]:
     return fields
 
 
-def _invoice_total(text: str) -> Field:
+def _labelled_total(text: str, labelled_conf: float = 0.75) -> Field:
     """Prefer the amount on the line labelled Total (not Subtotal).
 
     If a Total line exists but holds no valid amount, return an empty field so
@@ -64,7 +64,7 @@ def _invoice_total(text: str) -> Field:
     """
     labelled = re.search(r"(?<![A-Za-z])total(?:\s+(?:due|amount))?\s*[:\-]?\s*(" + MONEY_RE + r")", text, re.IGNORECASE)
     if labelled:
-        return Field("total_amount", labelled.group(1).strip(), 0.75, labelled.group(0))
+        return Field("total_amount", labelled.group(1).strip(), labelled_conf, labelled.group(0))
     if re.search(r"(?<![A-Za-z])total\b", text, re.IGNORECASE):
         return Field("total_amount", None, 0.0)
     totals = re.findall(MONEY_RE, text)
@@ -103,8 +103,9 @@ def extract_contract(text: str) -> list[Field]:
 def extract_receipt(text: str) -> list[Field]:
     fields = []
     fields.append(_field_from_match("date", _find(DATE_RE, text)))
-    totals = re.findall(MONEY_RE, text)
-    fields.append(Field("total_amount", totals[-1] if totals else None, 0.8 if totals else 0.0))
+    # Till receipts often print Cash and Change due after the total, so the
+    # last amount on the page is not the total. Same rule as invoices.
+    fields.append(_labelled_total(text, labelled_conf=0.8))
     merchant_match = re.match(r"\s*([A-Z][A-Za-z0-9&,\. ]{2,40})", text.strip())
     fields.append(Field("merchant", merchant_match.group(1).strip() if merchant_match else None, 0.4 if merchant_match else 0.0))
     return fields

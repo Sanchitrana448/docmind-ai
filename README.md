@@ -83,7 +83,7 @@ That last condition only applies to OCR'd documents. A native PDF text layer is 
 pytest tests/ -v
 ```
 
-Twelve tests covering classification (invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence), field extraction for invoices and CVs, the end-to-end path on plain text, the low-confidence review flag firing when it should, and regressions for the bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date.
+Seventeen tests covering classification (invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence), field extraction for invoices and CVs, the end-to-end path on plain text, the low-confidence review flag firing when it should, and regressions for the bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date. Five more cover receipts: the total taken from the Total line rather than the Cash or Change due amounts printed after it, a receipt with no Total line going to review, and OCR keeping line breaks so the merchant name stops at the end of its own line.
 
 ## Evaluation
 
@@ -91,7 +91,7 @@ Twelve tests covering classification (invoice, CV, and a gibberish input that sh
 python eval/run_eval.py
 ```
 
-Generates 32 documents with known ground truth (seeded), including receipt images degraded by downscaling and blur, runs them through the real pipeline and writes [RESULTS.md](RESULTS.md). The number to read is the **silent error count**: wrong totals or dates that were not sent to review. CI runs it and fails if that is above zero. The documents are templated and synthetic, so treat accuracy as a floor on messiness, not a real-world estimate.
+Generates 35 documents with known ground truth (seeded), including receipt images degraded by downscaling and blur and receipts paid in cash (with Cash and Change due lines after the total), runs them through the real pipeline and writes [RESULTS.md](RESULTS.md). The number to read is the **silent error count**: wrong totals or dates that were not sent to review. CI runs it and fails if that is above zero. The documents are templated and synthetic, so treat accuracy as a floor on messiness, not a real-world estimate.
 
 ## Limitations
 

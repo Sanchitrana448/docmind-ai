@@ -63,12 +63,16 @@ def _ocr_images(images) -> OCRResult:
     confidences = []
     for img in images:
         data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
-        page_text_parts = []
+        # Group words by Tesseract's (block, paragraph, line) so line breaks
+        # survive. Joining the whole page with spaces made the merchant regex
+        # run on into the next line ("CORNER CAFE Receipt No").
+        lines: dict[tuple, List[str]] = {}
         for i in range(len(data["text"])):
             word = data["text"][i].strip()
             conf = float(data["conf"][i]) if str(data["conf"][i]).lstrip("-").isdigit() else -1.0
             if word:
-                page_text_parts.append(word)
+                key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+                lines.setdefault(key, []).append(word)
                 if conf >= 0:
                     confidences.append(conf)
                     all_words.append(
@@ -81,7 +85,7 @@ def _ocr_images(images) -> OCRResult:
                             height=data["height"][i],
                         )
                     )
-        all_text.append(" ".join(page_text_parts))
+        all_text.append("\n".join(" ".join(words) for words in lines.values()))
 
     mean_conf = (sum(confidences) / len(confidences) / 100.0) if confidences else 0.0
     return OCRResult(text="\n".join(all_text), words=all_words, method="tesseract_ocr", mean_confidence=round(mean_conf, 3))

@@ -55,6 +55,14 @@ def build_cases():
                      f"Item A          {money(total / 2)}", f"Item B          {money(total - round(total / 2, 2))}",
                      f"Total: {money(total)}", "Thank you"]
             cases.append((f"receipt image, {name}", "r.png", render_png(lines, **kw), money(total), date))
+    for i in range(3):  # paid in cash: tendered and change amounts come after the total, as on a real till receipt
+        total = round(rng.uniform(5, 200), 2)
+        cash = float(int(total) + 10)
+        date = f"{rng.randint(1, 28):02d}/{rng.randint(1, 12):02d}/2026"
+        lines = ["CORNER CAFE", f"Receipt No: R-{rng.randint(10000, 99999)}", f"Date: {date}",
+                 f"Item A          {money(total)}", f"Total: {money(total)}",
+                 f"Cash: {money(cash)}", f"Change due: {money(cash - total)}", "Thank you"]
+        cases.append(("receipt image, paid in cash", "r.png", render_png(lines), money(total), date))
     return cases
 
 
