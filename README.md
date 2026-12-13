@@ -19,24 +19,24 @@ Upload an invoice, CV, contract or receipt (PDF, scan, or plain text) and get st
 
 ## Why the confidence scores matter
 
-While testing this against a generated receipt image, Tesseract read `$24.50` as `$2450`. A dropped decimal point, which is one of the most common and most expensive OCR failures, because the output is still a perfectly valid-looking number.
+While testing with a generated receipt image, Tesseract read `$24.50` as `$2450`. The decimal point was dropped. That is a common OCR failure and a costly one, because the result is still a valid-looking number.
 
-The pipeline caught it. The money pattern requires two decimal places, so `$2450` does not match; the total comes back empty with confidence 0, `needs_review` is set, and the document is routed to the correction endpoint instead of being returned as clean data. `eval/run_eval.py` injects dropped-decimal totals into generated invoices to check this path stays covered. Posting the corrected value to `/documents/{id}/review` overwrote the field and bumped its confidence to 1.0 as human-verified.
+The pipeline caught it. The money pattern needs two decimal places, so `$2450` doesn't match. The total comes back empty with confidence 0, `needs_review` is set, and the document goes to the correction endpoint instead of being returned as clean data. `eval/run_eval.py` injects dropped-decimal totals into generated invoices so this path stays tested. Posting a corrected value to `/documents/{id}/review` overwrites the field and sets its confidence to 1.0, which marks it as human-verified.
 
-That behaviour is the whole point of the project. Extraction accuracy is a solved-ish problem; knowing when you got it wrong is not. A pipeline that silently returns `$2450` is worse than one that refuses to answer.
+Getting most extractions right is the easier part. Knowing when one went wrong is what this project is about. A pipeline that silently returns `$2450` is worse than one that says it isn't sure.
 
 ## How it works
 
 Text extraction picks a strategy per file:
 
-- PDF with a text layer, use it directly. No OCR, instant, exact.
-- PDF without one, rasterize at 200 DPI via Poppler, then OCR.
-- Image, straight to Tesseract.
-- Anything else, decode as UTF-8.
+- PDF with a text layer: use it directly. No OCR needed.
+- PDF without one: rasterize at 200 DPI with Poppler, then OCR.
+- Image: straight to Tesseract.
+- Anything else: decode as UTF-8.
 
-Then classification (keyword scoring across invoice / CV / contract / receipt / report / form), type-specific field extraction, validation, confidence scoring, and a review flag if anything looks off.
+After that come classification (keyword scoring across invoice, CV, contract, receipt, report and form), field extraction for that type, validation, confidence scoring, and a review flag if anything looks off.
 
-Confidence is per field, not per document. `email` extracted by regex scores 0.95; `merchant` guessed from the first line of a receipt scores 0.4, because that heuristic is genuinely weak and the score should say so.
+Confidence is per field, not per document. `email` extracted by regex scores 0.95; `merchant` guessed from the first line of a receipt scores 0.4, because that guess is weak and the score reflects it.
 
 ## Running it
 
@@ -77,7 +77,7 @@ A document gets `needs_review: true` if any of these hold:
 - a validator produced a warning (non-numeric amount, date with no digits)
 - mean OCR confidence came in under 0.6 and the text came from Tesseract rather than a native text layer
 
-That last condition only applies to OCR'd documents. A native PDF text layer is exact, so scoring it against an OCR confidence threshold would flag clean documents for no reason.
+That last condition only applies to OCR'd documents. A native PDF text layer is exact, so checking it against an OCR confidence threshold would flag clean documents for no reason.
 
 ## Tests
 
@@ -85,7 +85,14 @@ That last condition only applies to OCR'd documents. A native PDF text layer is 
 pytest tests/ -v
 ```
 
-Twenty-five tests covering classification (invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence), field extraction for invoices and CVs, the end-to-end path on plain text, the low-confidence review flag firing when it should, and regressions for the bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date. Five more cover receipts: the total taken from the Total line rather than the Cash or Change due amounts printed after it, a receipt with no Total line going to review, and OCR keeping line breaks so the merchant name stops at the end of its own line. The last five cover the demo limits above a correction for a field the document doesn't have being refused, and corrupt uploads getting a plain 400 while unexpected failures return a 500 with no internal details.
+There are 25 tests:
+
+- Classification: invoice, CV, and a gibberish input that should come back `unknown` with 0.0 confidence.
+- Field extraction for invoices and CVs, and the end-to-end path on plain text.
+- The low-confidence review flag firing when it should.
+- Regressions for bugs the eval found: the total taken from the Subtotal line, a missing total replaced by another amount, a dropped-decimal total, and the CV name field being validated as a date.
+- Receipts: the total taken from the Total line and not the Cash or Change due amounts printed after it, a receipt with no Total line going to review, and OCR keeping line breaks so the merchant name stops at the end of its line.
+- The demo limits above, a correction for a field the document doesn't have being refused, and corrupt uploads getting a plain 400 while unexpected failures return a 500 with no internal details.
 
 ## Evaluation
 
@@ -93,12 +100,12 @@ Twenty-five tests covering classification (invoice, CV, and a gibberish input th
 python eval/run_eval.py
 ```
 
-Generates 35 documents with known ground truth (seeded), including receipt images degraded by downscaling and blur and receipts paid in cash (with Cash and Change due lines after the total), runs them through the real pipeline and writes [RESULTS.md](RESULTS.md). The number to read is the **silent error count**: wrong totals or dates that were not sent to review. CI runs it and fails if that is above zero. The documents are templated and synthetic, so treat accuracy as a floor on messiness, not a real-world estimate.
+Generates 35 documents with known ground truth (seeded), including receipt images degraded by downscaling and blur and receipts paid in cash (with Cash and Change due lines after the total), runs them through the real pipeline and writes [RESULTS.md](RESULTS.md). The number to read is the **silent error count**: wrong totals or dates that were not sent to review. CI runs it and fails if that is above zero. The documents are templated and synthetic, so they are cleaner than real ones. Don't read the accuracy as a real-world estimate.
 
 ## Limitations
 
-- Extractors are regex and heuristics, so they're brittle on unusual layouts. A layout-aware model (LayoutLM, Donut) is the real answer and is what I'd build next.
-- No bounding-box output in the UI. The OCR layer already collects per-word boxes in `ocr.py`, they just aren't drawn.
+- Extractors are regex and heuristics, so they are brittle on unusual layouts. A layout-aware model (LayoutLM, Donut) would handle those better, and I'd build that next.
+- No bounding-box output in the UI. The OCR layer already collects per-word boxes in `ocr.py`, but the UI doesn't draw them.
 - Everything is in memory, so processed documents don't survive a restart, and all visitors to the demo share one document list.
 - Single-document, synchronous. Batch throughput would need a task queue.
 - The date validator only checks that a date contains a digit. It is not a real date parser.

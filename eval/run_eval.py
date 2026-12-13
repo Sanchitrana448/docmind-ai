@@ -96,7 +96,7 @@ def main():
     out += [
         f"| **All** | {tot['n']} | {tot['total_ok']}/{tot['n']} | {tot['date_ok']}/{tot['n']} | {tot['wrong']} | {tot['wrong_flagged']}/{tot['wrong']} |",
         "", f"**Silent errors (wrong value, not flagged for review): {silent} of {tot['n']} documents.**", "",
-        "## Reading these numbers honestly", "",
+        "## Caveats", "",
         "- Documents are synthetic and templated, so accuracy on real, messy documents will be lower. "
         "The useful number is the silent-error count, not the accuracy.",
         "- Only the total and the date are scored. Vendor, merchant and CV fields are heuristic and are expected to "
