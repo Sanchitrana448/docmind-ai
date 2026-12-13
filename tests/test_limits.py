@@ -69,3 +69,22 @@ def test_review_rejects_unknown_field(client):
     r = client.post(f"/documents/{doc['id']}/review", json={"field_name": "nope", "corrected_value": "1"})
     assert r.status_code == 400
     assert client.get(f"/documents/{doc['id']}").json()["corrections"] == {}
+
+
+@pytest.mark.parametrize("name, data", [("bad.pdf", b"%PDF-1.4 not really a pdf"), ("bad.png", b"\x89PNG garbage")])
+def test_corrupt_upload_is_a_clear_400_without_internals(client, name, data):
+    r = client.post("/documents", files={"file": (name, data)})
+    assert r.status_code == 400
+    detail = r.json()["detail"]
+    assert "Could not read this file" in detail
+    assert "BytesIO" not in detail and "Error" not in detail
+
+
+def test_unexpected_failure_hides_internals(client, monkeypatch):
+    def boom(*_):
+        raise RuntimeError("secret internal path /srv/app")
+
+    monkeypatch.setattr(main, "process_document", boom)
+    r = client.post("/documents", files={"file": ("ok.txt", b"hello")})
+    assert r.status_code == 500
+    assert "secret" not in r.json()["detail"]

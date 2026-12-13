@@ -3,8 +3,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
-from typing import List, Optional
+from typing import List
 
 from . import classify, extractors, ocr
 

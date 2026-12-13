@@ -19,6 +19,10 @@ class DocumentTooLarge(ValueError):
     pass
 
 
+class UnreadableDocument(ValueError):
+    """The upload is corrupt or not the format its name says. The user's problem, not a server fault."""
+
+
 @dataclass
 class Word:
     text: str
@@ -40,9 +44,13 @@ class OCRResult:
 def extract_from_pdf(content: bytes) -> OCRResult:
     from pypdf import PdfReader
 
-    reader = PdfReader(io.BytesIO(content))
-    if len(reader.pages) > MAX_PDF_PAGES:
-        raise DocumentTooLarge(f"PDF has {len(reader.pages)} pages; the limit is {MAX_PDF_PAGES}.")
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        page_count = len(reader.pages)
+    except Exception:
+        raise UnreadableDocument("Could not read this file as a PDF. It may be corrupt or password-protected.")
+    if page_count > MAX_PDF_PAGES:
+        raise DocumentTooLarge(f"PDF has {page_count} pages; the limit is {MAX_PDF_PAGES}.")
     native_text = "\n".join(page.extract_text() or "" for page in reader.pages)
 
     if native_text.strip() and len(native_text.strip()) > 20:
@@ -54,8 +62,8 @@ def extract_from_pdf(content: bytes) -> OCRResult:
         from pdf2image import convert_from_bytes
 
         images = convert_from_bytes(content, dpi=200, last_page=MAX_PDF_PAGES)
-    except Exception as e:
-        raise RuntimeError(f"Could not rasterize PDF for OCR: {e}")
+    except Exception:
+        raise UnreadableDocument("This PDF has no text layer and could not be rendered for OCR.")
 
     return _ocr_images(images)
 
@@ -63,7 +71,10 @@ def extract_from_pdf(content: bytes) -> OCRResult:
 def extract_from_image(content: bytes) -> OCRResult:
     from PIL import Image
 
-    img = Image.open(io.BytesIO(content))  # reads the header only, not the pixels
+    try:
+        img = Image.open(io.BytesIO(content))  # reads the header only, not the pixels
+    except Exception:
+        raise UnreadableDocument("Could not read this file as an image. It may be corrupt or in an unsupported format.")
     width, height = img.size
     if width * height > MAX_IMAGE_PIXELS:
         raise DocumentTooLarge(f"Image is {width}x{height} pixels; the limit is {MAX_IMAGE_PIXELS:,} pixels.")

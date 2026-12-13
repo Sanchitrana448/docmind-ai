@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .samples import SAMPLE_NAMES, get_sample
-from .ocr import DocumentTooLarge
+from .ocr import DocumentTooLarge, UnreadableDocument
 from .pipeline import ProcessedDocument, process_document
 
 logging.basicConfig(level=logging.INFO)
@@ -66,9 +66,12 @@ async def upload_document(file: UploadFile = File(...)):
         result = await run_in_threadpool(process_document, filename, content)
     except DocumentTooLarge as e:
         raise HTTPException(413, str(e))
-    except Exception as e:
+    except UnreadableDocument as e:
+        raise HTTPException(400, str(e))
+    except Exception:
+        # The details go to the server log; the client gets no internals.
         logger.exception("processing failed")
-        raise HTTPException(500, f"Processing failed: {e}")
+        raise HTTPException(500, "Processing failed on the server. The error has been logged.")
     _store(result)
     return asdict(result)
 
